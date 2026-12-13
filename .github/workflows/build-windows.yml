@@ -125,7 +125,7 @@ jobs:
             "-DSKIA_DIR=$skia" `
             "-DSKIA_LIBRARY_DIR=$skiaLibDir" `
             "-DSKIA_LIBRARY=$skiaLib" `
-            -DENABLE_SCRIPTING=OFF `
+            -DENABLE_SCRIPTING=ON `
             -DENABLE_UPDATER=OFF `
             -DENABLE_TESTS=OFF `
             -DENABLE_CCACHE=OFF
@@ -157,6 +157,19 @@ jobs:
             } else {
               throw "icudtl.dat missing in build/bin and Skia archive. Do not use a file from an older Skia release."
             }
+          }
+
+          # CMake links against the runner's OpenSSL, so the EXE does not open without these DLLs.
+          $needed = dumpbin /nologo /dependents $exe |
+            Select-String '^\s+(lib(?:crypto|ssl)-\S+\.dll)\s*$' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $sslDirs = @('C:\Program Files\OpenSSL\bin') +
+            @(Get-Command openssl.exe -All -ErrorAction SilentlyContinue | ForEach-Object { Split-Path $_.Source })
+          foreach ($dll in $needed) {
+            $source = $sslDirs | ForEach-Object { Join-Path $_ $dll } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if (-not $source) { throw "Required OpenSSL DLL not found on the runner: $dll" }
+            Copy-Item -LiteralPath $source -Destination $bin -Force
+            Write-Host "Bundled $source"
           }
 
           Write-Host 'Files included in the portable artifact:'
